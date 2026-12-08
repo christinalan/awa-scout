@@ -184,8 +184,12 @@ def display_engagement_dashboard(finding, key='engagement'):
                 stats, description = st.columns([1, 2], gap='medium')
                 with stats:
                     for metric in metrics:
-                        st.metric(metric['name'], f"{metric['value']:,} {metric['unit']}")
-                        st.caption(f"Period: {metric['period']}")
+                        unit = metric['unit'].strip()
+                        is_percent = unit.casefold() in ('%', 'percent', 'percentage', 'per cent')
+                        value = f"{metric['value']:,}"
+                        period = f"Period: {metric['period']}"
+                        st.metric(metric['name'], f'{value}%' if is_percent else value)
+                        st.caption(period if is_percent else f'{unit} · {period}')
                         st.link_button('Metric source', metric['source_url'])
                 with description:
                     st.write(entry['description'])

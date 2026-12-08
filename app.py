@@ -3,6 +3,7 @@ import hashlib
 import json
 from datetime import datetime
 from html import escape
+from urllib.parse import urlsplit
 import streamlit as st
 
 from database import ( 
@@ -14,7 +15,7 @@ from database import (
 
 from scout import run_scout
 from audience import display_audience_blocks
-from engagement import display_engagement_dashboard
+from engagement import display_engagement_dashboard, valid_url
 from figures import display_key_figure_cards
 from communities import display_relevant_communities
 from momentum import display_cultural_momentum
@@ -71,6 +72,17 @@ st.html("""
     background: #b65a38;
     border-color: #b65a38;
     color: white;
+}
+[class*="st-key-additional_finding_"] {
+    margin-bottom: 1.25rem;
+}
+[class*="st-key-additional_finding_"] ul {
+    margin: 0;
+}
+[class*="st-key-additional_finding_"] [data-testid="stButton"] button {
+    border: 1px solid var(--scout-accent);
+    background: transparent;
+    color: inherit;
 }
 /* Scope to a keyed container: button keys are not CSS classes in all versions. */
 [class*="st-key-findings_home_"] [data-testid="stVerticalBlock"] {
@@ -136,6 +148,16 @@ create_report_table()
 # DISPLAY HELPERS
 # --------------------------------------------------
 
+def save_current_report():
+    """Retry persistence independently of the paid research request."""
+    try:
+        save_report(st.session_state.scout_results)
+    except Exception as error:
+        st.session_state.scout_save_error = str(error)
+    else:
+        st.session_state.scout_save_error = None
+
+
 def display_section_heading(title, findings=False):
     """Render a consistent divider-style report heading."""
     extra_class = " findings-heading" if findings else ""
@@ -187,11 +209,81 @@ def display_key_figures(figures):
     """Display each figure as a separate card."""
     display_key_figure_cards(figures)
 
-def display_finding(finding, page_key):
+
+def display_related_products(products):
+    st.markdown("#### Related products")
+    items = []
+    if isinstance(products, list):
+        for product in products:
+            if not isinstance(product, dict) or not valid_url(product.get("url")):
+                continue
+            name, description = product.get("name"), product.get("description")
+            if not all(isinstance(value, str) and value.strip() for value in (name, description)):
+                continue
+            items.append(
+                f'<li><a href="{escape(product["url"])}" target="_blank" '
+                f'rel="noopener noreferrer">{escape(name)}</a> — {escape(description)}</li>'
+            )
+            if len(items) == 5:
+                break
+    if items:
+        st.html(f"<ul>{''.join(items)}</ul>")
+    elif products is None:
+        st.caption("This report predates product research. A new Scout run can look for related products.")
+    else:
+        st.caption("No related products with verified listings were found.")
+
+
+def display_key_terms(terms):
+    """Show sourced dictionary definitions when a report includes them."""
+    if not isinstance(terms, list):
+        return
+    dictionaries = {
+        "oed.com": ("Oxford English Dictionary", "/dictionary/"),
+        "oxfordlearnersdictionaries.com": ("Oxford Learner’s Dictionaries", "/definition/"),
+        "merriam-webster.com": ("Merriam-Webster", "/dictionary/"),
+    }
+    items = []
+    seen = set()
+    for entry in terms:
+        if not isinstance(entry, dict):
+            continue
+        term, definition = entry.get("term"), entry.get("definition")
+        url = entry.get("source_url")
+        if not all(isinstance(value, str) and value.strip() for value in (term, definition)) or not valid_url(url):
+            continue
+        parsed = urlsplit(url)
+        source = dictionaries.get((parsed.hostname or "").removeprefix("www."))
+        term_key = term.strip().casefold()
+        if not source or not parsed.path.startswith(source[1]) or term_key in seen:
+            continue
+        seen.add(term_key)
+        updated = entry.get("updated")
+        date = f" · Updated {escape(updated.strip())}" if isinstance(updated, str) and updated.strip() else ""
+        items.append(
+            f'<li><strong>{escape(term.strip())}</strong> — {escape(definition.strip())} '
+            f'<small><a href="{escape(url)}">{source[0]}</a>{date}</small></li>'
+        )
+    if items:
+        st.markdown("#### Key terms")
+        st.html(f"<ul>{''.join(items)}</ul>")
+
+
+def display_finding(finding, page_key, research_limitations=None):
     """Show a finding page with a menu of its research topics."""
+
+    chapter_key = f"{page_key}_topic"
+    if chapter_key not in st.session_state:
+        st.session_state[chapter_key] = "history"
+    elif st.session_state[chapter_key] == "commercial_potential":
+        st.session_state[chapter_key] = "commercial_signals"
+    elif st.session_state[chapter_key] == "cultural_significance":
+        st.session_state[chapter_key] = "narrative_themes"
 
     st.subheader(finding.get("name", "Unnamed finding"))
     st.write(finding.get("description", ""))
+    if st.session_state[chapter_key] == "history":
+        display_key_terms(finding.get("key_terms"))
     evidence = finding.get("evidence_strength") or "Not assessed"
     evidence_colors = {
         "strong": ("#166534", "#dcfce7"),
@@ -216,18 +308,12 @@ def display_finding(finding, page_key):
         ("Engagement", "engagement"),
         ("Cultural momentum", "momentum"),
         ("Key figures", "key_figures"),
-        ("Cultural significance", "cultural_significance"),
-        ("Commercial signals", "commercial_signals"),
-        ("Commercial potential", "commercial_potential"),
+        ("Commercial potential", "commercial_signals"),
         ("Relevant communities", "related_communities"),
         ("Narrative themes", "narrative_themes"),
         ("Unverified claims", "unverified_claims"),
         ("Sources", "sources"),
     ]
-    chapter_key = f"{page_key}_topic"
-    if chapter_key not in st.session_state:
-        st.session_state[chapter_key] = "history"
-
     menu, reader = st.columns([1, 2.4], gap="large")
     with menu:
         st.caption("RESEARCH CHAPTERS")
@@ -253,6 +339,29 @@ def display_finding(finding, page_key):
                 display_cultural_momentum(value)
             elif field == "related_communities":
                 display_relevant_communities(finding)
+            elif field == "commercial_signals":
+                display_value(value)
+                potential = finding.get("commercial_potential")
+                if potential:
+                    st.caption(f"**Commercial potential.** {potential}")
+                display_related_products(finding.get("related_products"))
+            elif field == "narrative_themes":
+                significance = finding.get("cultural_significance")
+                if significance:
+                    display_value(significance)
+                st.markdown("#### Narrative themes to explore")
+                if value:
+                    display_value(value)
+                else:
+                    st.caption("No narrative themes reported.")
+            elif field == "unverified_claims":
+                if value:
+                    display_value(value)
+                else:
+                    st.caption("No unverified claims reported.")
+                if research_limitations:
+                    st.markdown("#### Research limitations")
+                    display_value(research_limitations)
             elif not value:
                 st.caption("No research reported for this chapter.")
             elif field == "key_figures":
@@ -263,6 +372,33 @@ def display_finding(finding, page_key):
                 display_audience_blocks(finding, key=f"{page_key}_audience")
             else:
                 display_value(value)
+
+
+def display_additional_findings(report, key):
+    leads = report.get("additional_findings")
+    if not isinstance(leads, list):
+        return
+    leads = [lead for lead in leads if isinstance(lead, dict)
+             and valid_url(lead.get("source_url"))
+             and all(isinstance(lead.get(field), str) and lead[field].strip()
+                     for field in ("name", "description"))]
+    if not leads:
+        return
+    display_section_heading("Additional findings", findings=True)
+    st.caption("Choose a finding to fill in Ask Scout, then select Run Scout to explore it.")
+    for index, lead in enumerate(leads):
+        name, description = lead["name"], lead["description"]
+        request = f"Explore {name} in depth. This is the specific finding to investigate. {description}"
+        if report.get("research_request"):
+            request += f"\n\nOriginal research question for context: {report['research_request']}"
+        with st.container(key=f"additional_finding_{key}_{index}", gap="small"):
+            st.html(
+                f'<ul><li><strong>{escape(name)}</strong> — {escape(description)} '
+                f'<a href="{escape(lead["source_url"])}" target="_blank" '
+                'rel="noopener noreferrer">Source</a></li></ul>'
+            )
+            st.button(f"Explore {name}", key=f"{key}_explore_{index}",
+                      on_click=select_chapter, args=("scout_request_input", request))
 
 
 def display_report(report, context="latest"):
@@ -284,7 +420,12 @@ def display_report(report, context="latest"):
             on_click=select_chapter,
             args=(selection_key, None),
         )
-        display_finding(findings[selected], page_key=f"{selection_key}_{selected}")
+        display_finding(
+            findings[selected],
+            page_key=f"{selection_key}_{selected}",
+            research_limitations=report.get("research_limitations"),
+        )
+        display_additional_findings(report, selection_key)
         return
 
     approach = report.get("research_approach", "Unclassified")
@@ -316,13 +457,12 @@ def display_report(report, context="latest"):
                 st.write(finding.get("description", ""))
     else:
         st.info("This report has no findings.")
+        if report.get("research_limitations"):
+            with st.expander("Research limitations"):
+                display_value(report["research_limitations"])
 
-    if report.get("overall_assessment"):
-        display_section_heading("Overall assessment", findings=True)
-        display_value(report["overall_assessment"])
-    if report.get("research_limitations"):
-        with st.expander("Research limitations"):
-            display_value(report["research_limitations"])
+    display_additional_findings(report, selection_key)
+
 
 
 def select_chapter(selection_key, index):
@@ -364,6 +504,7 @@ with tab_research:
 
     research_request = st.text_area(
         "What would you like to explore?",
+        key="scout_request_input",
         placeholder=(
             "Find overlooked cultural phenomena "
             "with growing audiences, or investigate "
@@ -391,17 +532,13 @@ with tab_research:
                     # Perform new research.
                     report = run_scout(research_request)
 
-                    # Save the complete report to SQLite.
-                    save_report(report)
-
                     # Retain results across Streamlit reruns.
                     st.session_state.scout_results = report
                     st.session_state.scout_request = research_request
 
-                    st.success(
-                        "Research complete. Report saved "
-                        "to your library."
-                    )
+                    save_current_report()
+                    if not st.session_state.scout_save_error:
+                        st.success("Research complete. Report saved to your library.")
 
                 except Exception as error:
                     st.error(
@@ -410,6 +547,20 @@ with tab_research:
 
     # Show latest results.
     if st.session_state.scout_results:
+        if st.session_state.get("scout_save_error"):
+            st.warning(
+                "Research finished, but saving to the library failed. "
+                "Your completed report is still available below. "
+                "Retry saving without running another search."
+            )
+            st.caption(f"Save error: {st.session_state.scout_save_error}")
+            st.button("Retry saving to library", on_click=save_current_report)
+            st.download_button(
+                "Download completed report",
+                data=json.dumps(st.session_state.scout_results, indent=2, ensure_ascii=False),
+                file_name="scout_report.json",
+                mime="application/json",
+            )
 
         st.divider()
 

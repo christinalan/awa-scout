@@ -103,8 +103,9 @@ Possible territories include:
 - Relationships and social behaviors
 - Science and unusual hobbies
 
-Return at most one distinctive finding per research run
-while testing. Return no findings if none are supported.
+Return at most one fully researched finding per run.
+List other supported leads briefly as additional_findings.
+Return no main finding if none is supported.
 
 Favor unexpected discoveries with evidence of
 meaningful participation, sustained engagement,
@@ -450,8 +451,8 @@ text. Include only terms actually used in that finding.
 This supplements first-use explanations in other
 sections; it does not replace them. Verify meanings
 from context and sources; never guess an expansion.
-Do not add JSON fields or put acronym definitions
-into the audience list as if they were audience groups.
+Do not put acronym definitions into the audience list
+as if they were audience groups.
 
 """
 
@@ -497,12 +498,14 @@ def run_scout(research_request):
     6. Commercial signals, where available
     7. Evidence quality and research limitations
 
-    TESTING LIMIT: Return at most ONE finding for every research
+    Return at most ONE full finding for every research
     approach, including discovery, focused, and connections.
     Research only the strongest relevant candidate in depth.
     Keep all requested sections, examples and source evidence
-    for that finding. Do not create extra findings or research
-    multiple candidates in depth. Return [] if none is supported.
+    for that finding. Keep other candidates brief in additional_findings.
+    Return an empty findings list if no main finding is supported.
+    If the request selects a lead for follow-up, make that specific lead
+    the focus and research it in depth if the evidence supports it.
 
     Do not manufacture findings to fill the report.
 
@@ -521,6 +524,14 @@ def run_scout(research_request):
                 "description": "What this phenomenon is",
                 "category": "Relevant cultural territory",
                 "history": "Background and development",
+                "key_terms": [
+                    {{
+                        "term": "Key term used in the description or history",
+                        "definition": "Concise paraphrase of the current dictionary sense",
+                        "source_url": "https://...",
+                        "updated": "Entry revision date when explicitly published, otherwise empty"
+                    }}
+                ],
                 "audience": "Who participates or follows it",
                 "audience_groups": [
                     {{
@@ -581,9 +592,16 @@ def run_scout(research_request):
                         ]
                     }}
                 ],
-                "cultural_significance": "Why the phenomenon matters",
+                "cultural_significance": "One short paragraph on why the phenomenon matters",
                 "commercial_signals": "Brief synthesis followed by Markdown bullets of named, directly linked commercial examples and what each demonstrates",
-                "commercial_potential": "Evidence-based interpretation",
+                "commercial_potential": "One or two concise sentences on evidence-based commercial potential",
+                "related_products": [
+                    {{
+                        "name": "Verified product or game title",
+                        "description": "Short explanation of how it relates to the finding",
+                        "url": "https://..."
+                    }}
+                ],
                 "related_communities": [
                     {{
                         "name": "Verified relevant community name",
@@ -604,13 +622,23 @@ def run_scout(research_request):
                 ]
             }}
         ],
-        "overall_assessment": "What the research suggests",
+        "additional_findings": [
+            {{
+                "name": "Distinct related finding",
+                "description": "One sentence on what it is and why it fits the request",
+                "source_url": "https://..."
+            }}
+        ],
         "research_limitations": []
     }}
 
     Requirements:
 
     - Use the exact field names shown.
+    - List up to three distinct additional_findings relevant to the original
+      request, each with a verified direct source. Avoid repeating the main
+      finding or listing alternate names for the same phenomenon. Use [] if
+      no additional leads are supported.
     - related_communities is displayed as Relevant communities. Return
       named communities with a verified direct URL to their actual home,
       official join page, subreddit, or forum and explain their relevance.
@@ -633,11 +661,36 @@ def run_scout(research_request):
     - Explain uncertainty explicitly.
     - Separate documented commercial signals
       from speculative commercial potential.
+    - Cultural significance introduces narrative_themes. Explain why the
+      phenomenon matters in one or two concise sentences. Ground the themes
+      in that cultural significance and supporting evidence.
+    - Commercial potential appears beneath commercial_signals. Keep it to
+      one or two concise sentences and qualify any projections.
+    - Search for up to five standout products directly related to each finding.
+      Look for relevant independent and official items, such as fandom merch
+      on Etsy, creative games, or other products that reflect the topic. Verify
+      the name and link to a live product listing, storefront product page, or
+      official game page. Prefer clear relevance and documented popularity when
+      available. Do not claim bestseller status without evidence or infer sales
+      from a listing. Identify unofficial fandom merchandise when supported.
+      Omit duplicates, generic category pages, and unverifiable listings.
+      Return [] if no relevant products can be verified.
     - commercial_signals must list verified named examples with direct
       Markdown links, not just categories such as merchandise or events.
       Keep this field a string. If none can be verified, state that plainly.
     - Include source URLs supporting important claims.
     - Do not use a numerical opportunity score.
+    - Select up to five key terms from the finding's description or history
+      that help readers understand the topic. Search the current official online
+      editions of Oxford (Oxford English Dictionary or Oxford Learner's
+      Dictionaries) and Merriam-Webster for each term. Use the current sense
+      that matches the finding's usage. If both publishers have a matching
+      sense and publish revision dates, choose the most recently revised one.
+      Otherwise use a verified current entry without claiming it is newer than
+      the other. Paraphrase the definition and link directly to the entry.
+      Set updated only when that entry explicitly gives a revision date. Do not
+      use first-known-use, copyright, crawl, or access dates. Omit terms without
+      a verified matching entry from either publisher. Return [] if none qualify.
     - Preserve engagement as a readable summary. Supplement it with
       engagement_evidence entries only for documented activities with direct
       source URLs. Return [] when none can be substantiated.
@@ -645,7 +698,10 @@ def run_scout(research_request):
       Use a short group name followed by a colon and its full explanation.
       Also provide audience_groups for consistent audience blocks. Use the
       same names in audience, audience_groups and audience_communities.
-      Every group needs direct supporting source_urls. Examples must have
+      Every group needs direct supporting source_urls. Keep audience_groups
+      descriptions in plain prose without list numbers and put their links in
+      source_urls and examples.
+      Examples must have
       real names, specific explanations and direct URLs; return [] for
       examples when none can be verified. Prefer several well-supported,
       distinct examples over repeating generic audience descriptions.

@@ -1,6 +1,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 # Paths relative to this Python file
@@ -180,7 +181,17 @@ def create_report_table():
 def save_report(report):
     """Save a complete Scout report to SQLite."""
 
-    with connect_db() as connection:
+    if not isinstance(report, dict) or not isinstance(report.get("findings"), list):
+        raise ValueError("A complete report with a findings list is required.")
+    report_json = json.dumps(report, ensure_ascii=False)
+    create_report_table()
+    with closing(connect_db()) as connection, connection:
+        existing = connection.execute(
+            "SELECT id FROM research_reports WHERE report_json = ? LIMIT 1",
+            (report_json,)
+        ).fetchone()
+        if existing:
+            return existing["id"]
         cursor = connection.execute("""
             INSERT INTO research_reports (
                 research_request,
@@ -195,7 +206,7 @@ def save_report(report):
             report.get("research_approach", ""),
             report.get("summary", ""),
             report.get("research_date", ""),
-            json.dumps(report, ensure_ascii=False)
+            report_json
         ))
 
         return cursor.lastrowid
@@ -219,7 +230,6 @@ if __name__ == "__main__":
     import_results()
     show_discoveries()
     create_report_table()
-    save_report()
     get_reports()
 
     

@@ -340,7 +340,13 @@ def audience_blocks_html(groups):
     cards = []
     for index, group in enumerate(groups):
         name = starting_word_capitalization(group['name'])
-        description = starting_word_capitalization(group['description'])
+        description = re.sub(r'^\s*(?:\(\d+\)|\d+[.)])\s+', '', group['description'])
+        if group['examples']:
+            description = re.sub(
+                r'\s*(?:\(\[[\w.-]+\]\(https?://[^\s)]+\)\)|<https?://[^\s>]+>|https?://\S+)(?=\s|$)',
+                '', description,
+            ).strip()
+        description = starting_word_capitalization(description)
         examples = ''.join(
             f'<li><a href="{escape(example["url"], quote=True)}" target="_blank" rel="noopener noreferrer">'
             f'{escape(example["name"])}</a><br>{escape(example["description"])}</li>'
@@ -349,14 +355,16 @@ def audience_blocks_html(groups):
         examples = '<strong>Examples</strong><ul>' + examples + '</ul>' if examples else '<small>No sourced examples recorded.</small>'
         sources = ' · '.join(
             f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">Source {i + 1}</a>'
-            for i, url in enumerate(group['source_urls'])
+            for i, url in enumerate(group['source_urls'] if not group['examples'] else [])
         )
+        if sources:
+            sources = f'<div class="audience-block-sources">{sources}</div>'
         cards.append(
             '<article class="audience-block">'
             f'<div class="audience-block-title" tabindex="0" title="{escape(description, quote=True)}" '
             f'style="background:{colors[index % len(colors)]}">{escape(name)}</div>'
             f'<div class="audience-block-body"><p>{escape(description)}</p>{examples}'
-            f'<div class="audience-block-sources">{sources}</div></div></article>'
+            f'{sources}</div></article>'
         )
     return '''<style>
     .audience-block-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
